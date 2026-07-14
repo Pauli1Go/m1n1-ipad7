@@ -455,6 +455,33 @@ static int dt_set_memory(void)
     return 0;
 }
 
+static int dt_set_nvme_hmb(void)
+{
+    u64 region[2];
+    int adt_node;
+    int fdt_node;
+    fdt64_t reg[2];
+
+    fdt_node = fdt_path_offset(dt, "nvme-hmb");
+    if (fdt_node < 0)
+        return 0;
+
+    adt_node = adt_path_offset(adt, "/arm-io/nvme-mmu0");
+    if (adt_node < 0)
+        bail("ADT: /arm-io/nvme-mmu0 not found\n");
+
+    if (ADT_GETPROP_ARRAY(adt, adt_node, "sart-region", region) < 0 || !region[0] || !region[1])
+        bail("ADT: invalid /arm-io/nvme-mmu0.sart-region\n");
+
+    fdt64_st(&reg[0], region[0]);
+    fdt64_st(&reg[1], region[1]);
+    if (fdt_setprop(dt, fdt_node, "reg", reg, sizeof(reg)))
+        bail("FDT: failed to set NVMe HMB region\n");
+
+    printf("FDT: NVMe HMB at 0x%lx size 0x%lx\n", region[0], region[1]);
+    return 0;
+}
+
 static int dt_set_serial_number(void)
 {
 
@@ -2883,6 +2910,8 @@ int kboot_prepare_dt(void *fdt)
     if (dt_set_acio_tunables())
         return -1;
     if (dt_set_pcie_tunables())
+        return -1;
+    if (dt_set_nvme_hmb())
         return -1;
     if (dt_set_display())
         return -1;
