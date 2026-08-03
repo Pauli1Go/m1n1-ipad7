@@ -1675,7 +1675,7 @@ static int dt_get_wifi_node(void)
 static int dt_set_syscfg_rmem(void)
 {
     int ret;
-    uint32_t mac_phandle, cal_phandle;
+    uint32_t mac_phandle, cal_phandle, als_cal_phandle;
 
     if (!syscfg_start || !syscfg_size)
         return 0;
@@ -1685,7 +1685,8 @@ static int dt_set_syscfg_rmem(void)
     }
 
     int wifi = dt_get_wifi_node();
-    if (wifi < 0)
+    int als = fdt_node_offset_by_compatible(dt, -1, "apple,ct821");
+    if (wifi < 0 && als < 0)
         return 0;
 
     size_t alloc_size = ALIGN_UP(syscfg_size, SZ_16K);
@@ -1713,33 +1714,62 @@ static int dt_set_syscfg_rmem(void)
     if (ret)
         bail("FDT: couldn't set syscfg layout compatible: %d\n", ret);
 
-    ret = dt_set_syscfg_cell(layout, "mac-address", "WMac", 6, &mac_phandle);
-    if (ret)
-        return ret;
+    if (wifi >= 0) {
+        ret = dt_set_syscfg_cell(layout, "mac-address", "WMac", 6, &mac_phandle);
+        if (ret)
+            return ret;
 
-    ret = dt_set_syscfg_cell(layout, "calibration", "WCAL", 0, &cal_phandle);
-    if (ret)
-        return ret;
+        ret = dt_set_syscfg_cell(layout, "calibration", "WCAL", 0, &cal_phandle);
+        if (ret)
+            return ret;
+    }
 
-    fdt32_t cells[2];
-    fdt32_st(&cells[0], mac_phandle);
-    fdt32_st(&cells[1], cal_phandle);
-    ret = fdt_setprop(dt, wifi, "nvmem-cells", cells, sizeof(cells));
-    if (ret)
-        bail("FDT: couldn't set wifi0.nvmem-cells: %d\n", ret);
+    if (als >= 0) {
+        ret = dt_set_syscfg_cell(layout, "ambient-light-calibration", "LSCI", 0,
+                                 &als_cal_phandle);
+        if (ret)
+            return ret;
+    }
 
-    static const char cell_names[] = "mac-address\0calibration";
-    ret = fdt_setprop(dt, wifi, "nvmem-cell-names", cell_names, sizeof(cell_names));
-    if (ret)
-        bail("FDT: couldn't set wifi0.nvmem-cell-names: %d\n", ret);
+    if (wifi >= 0) {
+        wifi = dt_get_wifi_node();
+        if (wifi < 0)
+            bail("FDT: couldn't relocate wifi node after adding SysCfg cells: %d\n", wifi);
 
-    ret = fdt_delprop(dt, wifi, "local-mac-address");
-    if (ret && ret != -FDT_ERR_NOTFOUND)
-        bail("FDT: couldn't delete wifi0.local-mac-address: %d\n", ret);
+        fdt32_t cells[2];
+        fdt32_st(&cells[0], mac_phandle);
+        fdt32_st(&cells[1], cal_phandle);
+        ret = fdt_setprop(dt, wifi, "nvmem-cells", cells, sizeof(cells));
+        if (ret)
+            bail("FDT: couldn't set wifi0.nvmem-cells: %d\n", ret);
 
-    ret = fdt_delprop(dt, wifi, "brcm,cal-blob");
-    if (ret && ret != -FDT_ERR_NOTFOUND)
-        bail("FDT: couldn't delete wifi0.brcm,cal-blob: %d\n", ret);
+        static const char cell_names[] = "mac-address\0calibration";
+        ret = fdt_setprop(dt, wifi, "nvmem-cell-names", cell_names, sizeof(cell_names));
+        if (ret)
+            bail("FDT: couldn't set wifi0.nvmem-cell-names: %d\n", ret);
+
+        ret = fdt_delprop(dt, wifi, "local-mac-address");
+        if (ret && ret != -FDT_ERR_NOTFOUND)
+            bail("FDT: couldn't delete wifi0.local-mac-address: %d\n", ret);
+
+        ret = fdt_delprop(dt, wifi, "brcm,cal-blob");
+        if (ret && ret != -FDT_ERR_NOTFOUND)
+            bail("FDT: couldn't delete wifi0.brcm,cal-blob: %d\n", ret);
+    }
+
+    if (als >= 0) {
+        als = fdt_node_offset_by_compatible(dt, -1, "apple,ct821");
+        if (als < 0)
+            bail("FDT: couldn't relocate CT821 after adding SysCfg cells: %d\n", als);
+
+        ret = fdt_setprop_u32(dt, als, "nvmem-cells", als_cal_phandle);
+        if (ret)
+            bail("FDT: couldn't set CT821 nvmem-cells: %d\n", ret);
+
+        ret = fdt_setprop_string(dt, als, "nvmem-cell-names", "calibration");
+        if (ret)
+            bail("FDT: couldn't set CT821 nvmem-cell-names: %d\n", ret);
+    }
 
     printf("FDT: added SysCfg nvmem-rmem at %p, 0x%lx bytes\n", blob, alloc_size);
 
