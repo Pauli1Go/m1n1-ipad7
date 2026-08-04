@@ -898,11 +898,11 @@ static int dt_disable_multitouch(int node)
     int ret = fdt_setprop_string(dt, node, "status", "disabled");
 
     if (ret < 0) {
-        printf("FDT: failed to disable D111 multitouch: %s\n", fdt_strerror(ret));
+        printf("FDT: failed to disable iPhone 7 Plus multitouch: %s\n", fdt_strerror(ret));
         return ret;
     }
 
-    printf("FDT: disabled D111 multitouch; continuing without touch\n");
+    printf("FDT: disabled iPhone 7 Plus multitouch; continuing without touch\n");
     return 0;
 }
 
@@ -917,6 +917,12 @@ static int dt_set_multitouch(void)
     static const struct calibration_mapping default_calibrations[] = {
         {"multi-touch-calibration", "apple,z2-cal-blob", 0, 0},
     };
+    static const struct calibration_mapping d11_calibrations[] = {
+        {"multi-touch-calibration", "apple,z2-cal-blob", 0x708, 0},
+        {"orb-gap-cal", "apple,z2-orb-gap-cal-blob", 0x3e0, 0},
+        {"orb-force-cal", "apple,z2-orb-force-cal-blob", 0x5c4, 0},
+        {"shape-dynamic-accel-cal", "apple,z2-shape-accel-cal-blob", 0xd0, 0},
+    };
     static const struct calibration_mapping d111_calibrations[] = {
         {"multi-touch-calibration", "apple,z2-cal-blob", 0x708, 0x400},
         {"orb-gap-cal", "apple,z2-orb-gap-cal-blob", 0x3e0, 0},
@@ -925,15 +931,22 @@ static int dt_set_multitouch(void)
     };
     const struct calibration_mapping *calibrations = default_calibrations;
     size_t calibration_count = ARRAY_SIZE(default_calibrations);
+    bool d11 = fdt_node_check_compatible(dt, 0, "apple,d11") == 0;
     bool d111 = fdt_node_check_compatible(dt, 0, "apple,d111") == 0;
+    bool iphone7_plus = d11 || d111;
     const char *adt_multitouch;
     const char *path;
 
-    if (d111) {
+    if (iphone7_plus) {
         path = fdt_get_alias(dt, "touchscreen0");
         adt_multitouch = "/arm-io/spi2/multi-touch";
-        calibrations = d111_calibrations;
-        calibration_count = ARRAY_SIZE(d111_calibrations);
+        if (d11) {
+            calibrations = d11_calibrations;
+            calibration_count = ARRAY_SIZE(d11_calibrations);
+        } else {
+            calibrations = d111_calibrations;
+            calibration_count = ARRAY_SIZE(d111_calibrations);
+        }
     } else if (fdt_node_check_compatible(dt, 0, "apple,j293") == 0) {
         path = fdt_get_alias(dt, "touchbar0");
         adt_multitouch = "/arm-io/spi0/multi-touch";
@@ -953,7 +966,7 @@ static int dt_set_multitouch(void)
 
     int anode = adt_path_offset(adt, adt_multitouch);
     if (anode < 0) {
-        if (d111) {
+        if (iphone7_plus) {
             printf("ADT: multitouch node %s not found\n", adt_multitouch);
             return dt_disable_multitouch(node);
         }
@@ -965,18 +978,18 @@ static int dt_set_multitouch(void)
         const u8 *cal_blob = adt_getprop(adt, anode, calibrations[i].adt, &len);
 
         if (!cal_blob || !len) {
-            if (d111) {
-                printf("ADT: required D111 calibration %s missing from %s\n", calibrations[i].adt,
-                       adt_multitouch);
+            if (iphone7_plus) {
+                printf("ADT: required iPhone 7 Plus calibration %s missing from %s\n",
+                       calibrations[i].adt, adt_multitouch);
                 return dt_disable_multitouch(node);
             }
             printf("ADT: failed to get %s from %s\n", calibrations[i].adt, adt_multitouch);
             continue;
         }
-        if (d111 &&
+        if (iphone7_plus &&
             ((calibrations[i].exact_size && len != calibrations[i].exact_size) ||
              len > calibrations[i].max_size || (len >= 7 && !memcmp(cal_blob, "syscfg/", 7)))) {
-            printf("ADT: invalid D111 calibration %s size %u\n", calibrations[i].adt, len);
+            printf("ADT: invalid iPhone 7 Plus calibration %s size %u\n", calibrations[i].adt, len);
             return dt_disable_multitouch(node);
         }
 
