@@ -3239,7 +3239,10 @@ int kboot_boot(void *kernel)
     clk_init();
 
     usb_init();
-    pcie_init();
+    if (pcie_init() < 0) {
+        printf("PCIe: Required controller initialization failed, refusing kernel handoff\n");
+        return -1;
+    }
     dapf_init_all();
 
     if (chip_id == T8015 || chip_id == T8012) {
